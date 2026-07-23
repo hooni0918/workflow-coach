@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "workflow-coach"
+version = "0.0.1"
+description = "입문자의 AI/자동화 워크플로우를 코칭하는 human-in-the-loop 피드백 에이전트 (Claude Agent SDK + FastMCP)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Jihoon Lee", email = "jhlee909090@gmail.com" }]
+keywords = ["ai-agent", "mcp", "coaching", "rag", "human-in-the-loop", "claude"]
+dependencies = [
+    "claude-agent-sdk>=0.2",
+    "fastmcp>=3",
+    "pydantic>=2",
+    "sentence-transformers>=3",
+    "numpy>=1.26",
+    "python-frontmatter>=1.1",
+    "python-dotenv>=1",
+    "rich>=13",
+]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.115", "uvicorn>=0.30", "sse-starlette>=2"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+coach = "coach.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coach"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
