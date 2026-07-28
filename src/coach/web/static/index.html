@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>workflow-coach</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  h1 { font-size: 1.4rem; }
+  textarea { width: 100%; min-height: 9rem; font-family: ui-monospace, monospace; font-size: .85rem; }
+  select, button { font-size: .9rem; padding: .4rem .6rem; }
+  button { cursor: pointer; }
+  #stream { white-space: pre-wrap; background: rgba(127,127,127,.08); border-radius: 8px; padding: .8rem; min-height: 4rem; margin: 1rem 0; }
+  .stage { color: #888; font-style: italic; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
+  th, td { border: 1px solid rgba(127,127,127,.3); padding: .3rem .5rem; text-align: left; font-size: .85rem; }
+  .panel { border: 1px solid rgba(127,127,127,.3); border-radius: 8px; padding: .6rem .8rem; margin: .5rem 0; }
+  .gate { border: 2px solid #e0a800; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .muted { color: #888; font-size: .8rem; }
+</style>
+</head>
+<body>
+  <h1>workflow-coach · 자동화 워크플로우 코칭 (HITL)</h1>
+  <p class="muted">제출물을 붙여넣고 실행하면 코칭 피드백 초안이 스트리밍됩니다. 마지막에 <b>승인 / 편집 / 반려</b>를 사람이 결정합니다. (실행에는 서버의 <code>ANTHROPIC_API_KEY</code> 필요)</p>
+
+  <div class="row">
+    <select id="samples"><option value="">— 샘플 불러오기 —</option></select>
+  </div>
+  <textarea id="submission" placeholder="자동화 워크플로우 설명을 붙여넣으세요…"></textarea>
+  <div class="row"><button id="runBtn">실행</button></div>
+
+  <div id="stream"></div>
+  <div id="gate"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let es = null, sid = null;
+
+fetch('/samples').then(r => r.json()).then(list => {
+  for (const s of list) {
+    const o = document.createElement('option');
+    o.value = s.text; o.textContent = s.name; $('samples').appendChild(o);
+  }
+});
+$('samples').addEventListener('change', (e) => { if (e.target.value) $('submission').value = e.target.value; });
+
+function esc(t){ return (t ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+function renderGate(payload) {
+  const fb = payload.feedback;
+  const g = $('gate');
+  let html = `<div class="gate"><h3>코칭 피드백 초안 (라운드 ${payload.round})</h3>`;
+  if (fb.strengths?.length) html += `<div class="panel"><b>강점</b><ul>${fb.strengths.map(s=>`<li>${esc(s)}</li>`).join('')}</ul></div>`;
+  if (fb.rubric?.length) {
+    html += `<table><tr><th>차원</th><th>점수</th><th>근거</th><th>사람검토</th></tr>`;
+    for (const r of fb.rubric) html += `<tr><td>${esc(r.dimension)}</td><td>${r.score}/5</td><td>${esc(r.rationale)}</td><td>${r.needs_human_review?'⚠':''}</td></tr>`;
+    html += `</table>`;
+  }
+  for (const imp of (fb.improvements||[])) {
+    html += `<div class="panel"><b>개선: ${esc(imp.title)}</b><br>왜 중요: ${esc(imp.why_it_matters)}<br>질문: ${esc(imp.socratic_question)}`;
+    if (imp.concrete_next_step) html += `<br>다음 한 걸음: ${esc(imp.concrete_next_step)}`;
+    html += `</div>`;
+  }
+  if (fb.overall) html += `<div class="panel"><b>총평</b><br>${esc(fb.overall)}</div>`;
+  html += `<div class="row">
+      <button onclick="decide('approve')">승인</button>
+      <button onclick="toggleEdit()">편집</button>
+      <button onclick="decideReject()">반려</button>
+    </div>
+    <div id="editBox" style="display:none">
+      <textarea id="editJson">${esc(JSON.stringify(fb, null, 2))}</textarea>
+      <div class="row"><button onclick="decideEdit()">편집본으로 전달</button></div>
+    </div></div>`;
+  g.innerHTML = html;
+}
+
+window.toggleEdit = () => { const b=$('editBox'); b.style.display = b.style.display==='none'?'block':'none'; };
+window.decide = async (action) => { await postDecision({action}); };
+window.decideReject = async () => { const notes = prompt('반려 사유(에이전트가 반영해 재작성):') || ''; await postDecision({action:'reject', notes}); };
+window.decideEdit = async () => {
+  let fb; try { fb = JSON.parse($('editJson').value); } catch(e){ alert('JSON 오류: '+e.message); return; }
+  await postDecision({action:'edit', feedback: fb});
+};
+async function postDecision(body){
+  $('gate').innerHTML = '<p class="muted">결정 전송됨…</p>';
+  await fetch(`/decision/${sid}`, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body)});
+}
+
+$('runBtn').addEventListener('click', async () => {
+  const submission = $('submission').value.trim();
+  if (!submission) { alert('제출물을 입력하세요'); return; }
+  $('stream').textContent = ''; $('gate').innerHTML = '';
+  const res = await fetch('/run', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({submission})});
+  if (!res.ok) { $('stream').textContent = '실행 실패: ' + res.status; return; }
+  sid = (await res.json()).session_id;
+  if (es) es.close();
+  es = new EventSource(`/stream/${sid}`);
+  es.addEventListener('text', e => { $('stream').append(JSON.parse(e.data).text); });
+  es.addEventListener('tool', e => { const d=JSON.parse(e.data); const s=document.createElement('div'); s.className='stage'; s.textContent='· '+d.label; $('stream').appendChild(s); });
+  es.addEventListener('gate', e => renderGate(JSON.parse(e.data)));
+  es.addEventListener('error', e => { try { $('stream').append('\n[오류] '+JSON.parse(e.data).message); } catch(_){} });
+  es.addEventListener('end', () => { es.close(); });
+});
+</script>
+</body>
+</html>

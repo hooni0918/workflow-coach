@@ -36,19 +36,28 @@ Python · **Claude Agent SDK**(에이전트 브레인) · **FastMCP**(커스텀 
 ## 상태 (마일스톤)
 
 - [x] **M0** 레포·스캐폴딩
-- [ ] **M1** corpus + RAG + 안티패턴 규칙
-- [ ] **M2** MCP 서버 + 스트리밍 에이전트
-- [ ] **M3** evaluator-optimizer 루프 + HITL 게이트 (CLI)
-- [ ] **M4** 웹 데모 + 문서
+- [x] **M1** corpus + RAG + 안티패턴 규칙
+- [x] **M2** FastMCP 서버 (커스텀 툴 3종)
+- [x] **M3** 에이전트 + evaluator-optimizer + HITL 게이트 + CLI
+- [x] **M4** 웹 데모 (FastAPI+SSE) — *데모 GIF 녹화 예정*
 
 ## 실행
 
 ```bash
-uv sync
-cp .env.example .env   # ANTHROPIC_API_KEY 설정
-# (M1+) uv run python -m coach.corpus build
-# (M3+) uv run coach --submission samples/submission_email_triage.md
+uv sync --extra dev --extra web
+cp .env.example .env                     # ANTHROPIC_API_KEY 설정
+
+uv run pytest                            # 오프라인 테스트
+uv run python -m coach.corpus build      # 임베딩 캐시 (최초 e5-small 다운로드)
+
+# CLI 데모 (권장)
+uv run coach --submission samples/submission_email_triage.md
+
+# 웹 데모 → http://localhost:8000
+uv run uvicorn coach.web.app:app --reload
 ```
+
+> 코칭 피드백 생성(에이전트)에는 `ANTHROPIC_API_KEY`가 필요합니다. 코퍼스 검색·안티패턴 점검·테스트는 키 없이 동작합니다.
 
 ## 설계 근거
 
