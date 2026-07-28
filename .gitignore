@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Virtual envs
+.venv/
+venv/
+
+# Secrets
+.env
+
+# Local caches / generated artifacts
+corpus/embeddings.npz
+
+# OS
+.DS_Store
