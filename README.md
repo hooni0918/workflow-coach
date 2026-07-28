@@ -4,17 +4,23 @@
 
 *A human-in-the-loop coaching agent that reviews a beginner's AI/automation workflow and drafts rubric-based feedback for a human coach to approve, edit, or reject.*
 
-> ⚠️ 개발 중(WIP) — 아래 마일스톤 참고.
+## 배경
 
-## 왜 (문제)
+저는 실무에서 흩어진 사내 지식(코드·정책 히스토리)을 **RAG로 색인하고 MCP 툴로 LLM에 연결해** 질문에 답하는 사내 지식 에이전트를 만들어 운영해 왔고, 사내 AI Guild에서 개발 생산성·자동화를 개선하고 있습니다. 그 과정에서 반복적으로 마주친 병목이 **"입문자가 자기 업무를 어떤 AI/자동화로 옮길지, 무엇이 위험한지 모른다"**는 것이었습니다.
 
-입문자는 "반복 업무는 있는데 이걸 어떤 AI/자동화로 옮길지" 막막하고, 만들더라도 실패 처리·비밀정보·과자동화 같은 함정에 빠진다. 좋은 코칭은 **정답을 대신 주는 게 아니라** 학습자의 설계에서 강점과 개선점을 짚고 "다음 한 걸음"을 유도한다. 이 프로젝트는 그 코칭 루프를 코드로 재현한다 — 단, **최종 판단은 사람 코치**가 한다.
+`workflow-coach`는 그 코칭 경험을 **사내 데이터 없이 공개적으로 재현**한 것입니다 — 실무에서 쓰던 `RAG + 커스텀 MCP 툴 + 에이전트 + HITL(사람 개입)` 패턴을 그대로 코칭 도메인에 적용했습니다.
 
-## 무엇 (핵심)
+## 무엇을 하나
 
-- 제출된 워크플로우를 파싱 → **규칙 기반 안티패턴 점검**(결정론적) + **베스트프랙티스 RAG 검색**(근거 인용)
-- **5점 루브릭 + 근거 + 소크라테스식 후속질문**을 스트리밍 생성 (draft → 자기비평 → 수정)
-- **사람 코치 승인/편집/반려 게이트**(HITL) 뒤에서만 피드백 전달
+입문자가 자기 자동화를 글로 제출하면(예: *"고객 문의를 GPT로 분류해 자동 회신하는 Zapier 봇을 만들었어요"*), 이 에이전트가:
+
+1. 제출물을 개별 단계로 분해하고,
+2. **규칙 기반 점검**(결정론적)으로 사실 문제를 잡고 — 예: *API 키를 코드에 그대로 박음, 사람 확인 없이 자동 회신, 실패 시 재시도 없음*,
+3. **베스트프랙티스 검색(RAG)**으로 근거 카드를 찾아,
+4. **강점 · 개선점 · 5점 루브릭(+근거) · 소크라테스식 질문 · 총평** 초안을 스트리밍으로 만들고,
+5. **사람 코치가 승인 · 편집 · 반려**한 뒤에만 학습자에게 전달합니다.
+
+정답을 대신 주지 않고 질문·힌트로 유도하며(스포일러 방지), **주관적 판단의 최종 결정권은 항상 사람 코치**에게 있습니다.
 
 ## 아키텍처
 
@@ -29,17 +35,11 @@ flowchart LR
   G -->|반려 + 사유| A
 ```
 
+**핵심 설계 한 가지:** `deliver_feedback` 툴을 에이전트의 `allowed_tools`에서 **의도적으로 제외**했습니다. 그래서 학습자에게 전달하려는 순간 반드시 사람 승인 게이트(`can_use_tool`)가 발화합니다 — "사람이 최종 판단"을 프롬프트 부탁이 아니라 **구조로 강제**한 것. (자세한 설계 판단은 [`docs/DESIGN.md`](docs/DESIGN.md))
+
 ## 스택
 
-Python · **Claude Agent SDK**(에이전트 브레인) · **FastMCP**(커스텀 툴 서버) · sentence-transformers(로컬 한국어 임베딩) · Pydantic(구조화 출력) · FastAPI + SSE(웹 데모)
-
-## 상태 (마일스톤)
-
-- [x] **M0** 레포·스캐폴딩
-- [x] **M1** corpus + RAG + 안티패턴 규칙
-- [x] **M2** FastMCP 서버 (커스텀 툴 3종)
-- [x] **M3** 에이전트 + evaluator-optimizer + HITL 게이트 + CLI
-- [x] **M4** 웹 데모 (FastAPI+SSE) — *데모 GIF 녹화 예정*
+Python · **Claude Agent SDK**(에이전트 브레인) · **FastMCP**(커스텀 툴 서버) · sentence-transformers(로컬 한국어 임베딩, 추가 키 불필요) · Pydantic(구조화 출력) · FastAPI + SSE(웹 데모) · rich(CLI)
 
 ## 실행
 
@@ -61,12 +61,12 @@ uv run uvicorn coach.web.app:app --reload
 
 ## 설계 근거
 
-이 도구의 코칭 UX·아키텍처는 다음 실제 시스템/연구에서 근거를 가져왔다:
+이 도구의 코칭 UX·아키텍처는 다음 실제 시스템/연구에서 근거를 가져왔습니다:
 
 - **CoGrader** (ACM UIST 2025) — 사람·LLM 협업 루브릭 설계 + AI 보조 피드백, 최종 판단은 사람. <https://arxiv.org/abs/2507.20655>
-- **Tutor CoPilot** (Stanford) — AI가 사람 튜터를 실시간 코칭(사람은 루프에 잔류), 저평가 튜터가 가장 큰 효과. <https://arxiv.org/abs/2410.03017>
-- **Harvard CS50.ai / Khanmigo** — 정답을 스포하지 않고 힌트·질문으로 유도. <https://cs50.harvard.edu/x/2025/notes/ai/>
-- **Korbit** — 고쳐주는 게 아니라 "왜"를 가르쳐 반복 실수를 막음. <https://www.korbit.ai/>
+- **Tutor CoPilot** (Stanford) — AI가 사람 코치를 코칭(사람은 루프에 잔류), 저평가 코치에게 가장 큰 효과. <https://arxiv.org/abs/2410.03017>
+- **Harvard CS50.ai / Khanmigo** — 정답을 스포하지 않고 질문·힌트로 유도. <https://cs50.harvard.edu/x/2025/notes/ai/>
+- **Korbit** — 고쳐주는 대신 "왜"를 가르쳐 반복 실수를 막음. <https://www.korbit.ai/>
 
 ## 라이선스
 
